@@ -454,7 +454,15 @@ def _render_photos(
         "removed": report.removed,
         "unreadable": report.unreadable,
     }
-    photo = cache.pick(int(photos_cfg.get("slot") or 0))
+    # A picture chosen by hand wins over the rotation. One whose file has since
+    # left the folder is not an error: the rotation takes over again.
+    pinned = photos_cfg.get("pinned")
+    photo = cache.find(str(pinned)) if pinned else None
+    pin_missing = bool(pinned) and photo is None
+    if pin_missing:
+        _LOGGER.warning("Pinned photo %s is no longer in the folder", str(pinned)[:12])
+    if photo is None:
+        photo = cache.pick(int(photos_cfg.get("slot") or 0))
 
     html = renderer.render_html(
         VIEW_PHOTOS,
@@ -465,6 +473,7 @@ def _render_photos(
     return imaging.dither_spectra(shot), {
         "photo": photo.source,
         "photos_total": report.total,
+        "pinned": "missing" if pin_missing else bool(pinned),
     }
 
 

@@ -128,6 +128,8 @@
   "panel.photos.root": "Medienwurzel",
   "panel.photos.root.hint": "leer = /media/epaperengine · Netzwerkspeicher hängt unterhalb von /media",
   "panel.photos.rotation": "Wechsel",
+  "panel.photos.show": "Dieses Foto jetzt zeigen",
+  "panel.photos.show.hint": "Ein Foto anklicken, um es jetzt an die Wand zu bringen. Es bleibt, bis die manuelle Übersteuerung abläuft (Ansichten → Zeitlimit) oder auf der Übersicht „Automatisch“ gewählt wird; danach läuft die Rotation weiter.",
   "panel.photos.cache.reload": "Liste neu laden",
   "panel.photos.rotation.interval": "Intervall",
   "panel.photos.rotation.minutes": "Minuten",

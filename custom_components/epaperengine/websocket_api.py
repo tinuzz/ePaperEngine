@@ -197,6 +197,9 @@ def ws_render(hass, connection, msg) -> None:
         # ``None`` hands control back to the automatic resolution — that is what
         # the "Automatic" chip sends, and it needs no separate command.
         vol.Required("view"): vol.Any(None, vol.In(VIEWS)),
+        # With ``view: photos``: the content hash of one cached photo to show
+        # instead of the rotation. Ignored for every other view.
+        vol.Optional("photo"): vol.Any(None, str),
     }
 )
 @websocket_api.async_response
@@ -206,7 +209,7 @@ async def ws_set_view(hass, connection, msg) -> None:
     if coordinator is None:
         connection.send_error(msg["id"], "not_loaded", "ePaperEngine is not set up")
         return
-    await coordinator.async_set_view(msg["view"])
+    await coordinator.async_set_view(msg["view"], msg.get("photo"))
     connection.send_result(msg["id"], coordinator.status_document())
 
 

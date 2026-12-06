@@ -520,6 +520,17 @@ class EPaperEnginePanel extends HTMLElement {
     this._render();
   }
 
+  /** Show one cached photo now. It is a manual pin: same deadline, same "Automatic" chip. */
+  async _showPhoto(digest) {
+    try {
+      this._status = await this._call({ type: "epaperengine/set_view", view: "photos", photo: digest });
+      this._error = null;
+    } catch (err) {
+      this._error = this._message(err);
+    }
+    this._render();
+  }
+
   async _loadPhotos() {
     try {
       const answer = await this._call({ type: "epaperengine/photos/list" });
@@ -1895,18 +1906,21 @@ class EPaperEnginePanel extends HTMLElement {
   _pagePhotos() {
     const photos = this._draft.photos || {};
     const cache = this._photos;
+    const manual = (this._status || {}).manual;
+    const pinned = manual && manual.view === "photos" ? manual.photo : null;
 
     const thumbs =
       cache && cache.photos && cache.photos.length
         ? `<div class="thumbs">${cache.photos
             .slice(0, 60)
             .map(
-              (photo) => `<div class="thumb">
+              (photo) => `<div class="thumb pick ${pinned === photo.digest ? "on" : ""}" data-show-photo="${esc(photo.digest)}" title="${esc(t("panel.photos.show"))}">
                  <img loading="lazy" src="${esc(photo.url || "")}" alt="${esc(photo.name)}">
                  <div class="cap" title="${esc(photo.name)}">${esc(photo.name)}</div>
                </div>`,
             )
-            .join("")}</div>`
+            .join("")}</div>
+           <div class="muted">${esc(t("panel.photos.show.hint"))}</div>`
         : `<div class="muted">${esc((cache && cache.error) || t("panel.photos.cache.none"))}</div>`;
 
     return `
@@ -2403,6 +2417,9 @@ class EPaperEnginePanel extends HTMLElement {
 
     // --- photos
     on("#reload-photos", () => this._loadPhotos());
+    root.querySelectorAll("[data-show-photo]").forEach((tile) => {
+      tile.onclick = () => this._showPhoto(tile.dataset.showPhoto);
+    });
 
     // --- guests
     on("#toggle-guests", () => this._setGuests(!(this._status || {}).guests_active));

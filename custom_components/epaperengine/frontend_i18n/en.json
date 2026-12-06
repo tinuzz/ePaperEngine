@@ -129,6 +129,8 @@
   "panel.photos.root.hint": "empty = /media/epaperengine · network storage is mounted below /media",
   "panel.photos.rotation": "Rotation",
   "panel.photos.cache.reload": "Reload list",
+  "panel.photos.show": "Show this photo now",
+  "panel.photos.show.hint": "Click a photo to put it on the wall now. It stays until the manual override lapses (Views → timeout) or you choose “Automatic” on the overview; then the rotation continues.",
   "panel.photos.rotation.interval": "Interval",
   "panel.photos.rotation.minutes": "minutes",
   "panel.photos.rotation.hint": "the picture follows the clock (now // interval), not chance",

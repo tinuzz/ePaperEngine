@@ -45,6 +45,7 @@ from .const import (
     CALENDAR_KIND_BIRTHDAYS,
     CALENDAR_KINDS_ABOUT_THE_DAY,
     CALENDAR_REFRESH_MIN_GAP_S,
+    CANDIDATE_MANUAL,
     DEFAULT_ANNIVERSARY_WRITEBACK,
     DEFAULT_CALENDAR_DAYS_BIRTHDAYS,
     DEFAULT_CALENDAR_DAYS_EVENTS,
@@ -68,6 +69,7 @@ from .const import (
     SIGNAL_STATE_UPDATED,
     VIEW_CALENDAR,
     VIEW_GUESTS,
+    VIEW_PHOTOS,
 )
 from . import scaling
 from .recipes import MAX_SELECTION, RecipeCache
@@ -575,12 +577,17 @@ class EPaperEngineCoordinator:
         return min(candidates) if candidates else None
 
     # --- manual override ------------------------------------------------------
-    async def async_set_view(self, view: str | None) -> None:
+    async def async_set_view(self, view: str | None, photo: str | None = None) -> None:
         """Pin a view by hand, or hand control back to the automatic resolution.
 
         ``None`` clears the override. The deadline follows ``manual_timeout_h``,
         except for the views listed in ``manual_exceptions`` — guests stay for
         the weekend, not for four hours (FSD §5).
+
+        ``photo`` (the content hash of a cached photo) pins one *picture* of the
+        photo view instead of letting the rotation pick. It lives inside the
+        manual override on purpose: the same deadline, the same timer and the
+        same "Automatic" chip release it, and it is ignored for any other view.
         """
         views_cfg = self.config.get("views") or {}
         if view is None:
@@ -598,6 +605,8 @@ class EPaperEngineCoordinator:
                 else (now + timedelta(hours=timeout_h)).isoformat()
             )
             self.state["manual"] = {"view": view, "at": now.isoformat(), "until": until}
+            if view == VIEW_PHOTOS and photo:
+                self.state["manual"]["photo"] = str(photo)
             # Switching to the guest view *is* switching guest mode on: the panel
             # would otherwise need two controls for one intention.
             if view == VIEW_GUESTS:
@@ -822,6 +831,18 @@ class EPaperEngineCoordinator:
         ]
 
     # --- render document ------------------------------------------------------
+    def pinned_photo(self) -> str | None:
+        """The content hash of the photo pinned by hand, if the pin is in force."""
+        manual = self.manual
+        if (
+            self.target.source == CANDIDATE_MANUAL
+            and self.target.view == VIEW_PHOTOS
+            and manual
+            and manual.get("photo")
+        ):
+            return str(manual["photo"])
+        return None
+
     def photo_slot(self, now: datetime | None = None) -> int:
         """Deterministic photo counter (FSD §5).
 
@@ -1199,6 +1220,9 @@ class EPaperEngineCoordinator:
                 "source_folder": cfg["photos"].get("source_folder"),
                 "rotation_interval_min": cfg["photos"].get("rotation_interval_min"),
                 "slot": self.photo_slot(),
+                # A picture pinned by hand, or None to let the slot decide. Only
+                # while the manual override is what put the photo view up.
+                "pinned": self.pinned_photo(),
             },
             "guests": dict(cfg["guests"]),
             # **The full text of the selected recipes travels here** (FSD §9.1):
