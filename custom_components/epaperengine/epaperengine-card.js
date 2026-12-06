@@ -337,7 +337,8 @@ class EPaperEngineCard extends HTMLElement {
           color: var(--primary-color); font: inherit; font-size: 0.9rem;
         }
         .preview { width: 100%; border-radius: 6px; display: block;
-                   background: var(--secondary-background-color); aspect-ratio: 16 / 9; }
+                   background: var(--secondary-background-color); aspect-ratio: 16 / 9;
+                   object-fit: contain; }
         .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
         .chip {
           border: 1px solid var(--divider-color); border-radius: 16px;

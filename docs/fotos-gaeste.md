@@ -1,7 +1,8 @@
 # Photos & guests
 
-Two views that share the same machinery: a folder of pictures, cropped to 16:9,
-dithered onto six colours, cached so no run ever waits on the NAS.
+Two views that share the same machinery: a folder of pictures, cropped to the
+shape of the screen, dithered onto six colours, cached so no run ever waits on
+the NAS.
 
 ## Photos
 
@@ -16,6 +17,12 @@ Panel → **Photos** sets how often the picture changes
 due follows from the current time divided by the interval. A stray render run
 therefore does not change the picture — random choice would burn a visible
 refresh every time anybody pressed a button.
+
+**Landscape and portrait photos** live in the same folder. Each photo is cropped
+to its own shape — 16:9, or 9:16 for a tall one — and the rotation only uses the
+photos that match **Settings → Orientation** (see [the display](display.md#landscape-or-portrait)).
+The photo list on this page shows the same selection. The guest backgrounds are
+always cropped 16:9.
 
 New files are noticed on the next cache pass. **Reload the cache** on the photos
 page reads the folder again straight away.

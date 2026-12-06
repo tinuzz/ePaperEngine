@@ -1,8 +1,8 @@
 # Fotos & Gäste
 
 Zwei Ansichten, die sich dieselbe Maschinerie teilen: ein Ordner voller Bilder,
-auf 16:9 zugeschnitten, auf sechs Farben gedithert und zwischengespeichert,
-damit kein Lauf je auf das NAS wartet.
+auf die Form des Schirms zugeschnitten, auf sechs Farben gedithert und
+zwischengespeichert, damit kein Lauf je auf das NAS wartet.
 
 ## Fotos
 
@@ -17,6 +17,12 @@ Panel → **Fotos** stellt ein, wie oft gewechselt wird
 ist, folgt aus der aktuellen Zeit geteilt durch das Intervall. Ein versehentlich
 ausgelöster Renderlauf wechselt das Motiv deshalb nicht — bei zufälliger Wahl
 verbrennte jeder Knopfdruck einen sichtbaren Refresh.
+
+**Quer- und Hochformat-Fotos** liegen im selben Ordner. Jedes Foto wird auf seine
+eigene Form zugeschnitten — 16:9, bei einem hohen 9:16 — und die Rotation nimmt
+nur die Fotos, die zu **Einstellungen → Ausrichtung** passen (siehe
+[das Display](display.md#quer-oder-hoch)). Die Fotoliste auf dieser Seite
+zeigt dieselbe Auswahl. Die Gäste-Hintergründe werden immer 16:9 zugeschnitten.
 
 Neue Dateien fallen beim nächsten Cache-Durchgang auf. **Cache neu einlesen** auf
 der Fotoseite liest den Ordner sofort noch einmal.

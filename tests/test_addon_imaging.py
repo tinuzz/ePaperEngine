@@ -11,6 +11,7 @@ with a tolerance of zero, the deviation can be undone.
 
 from __future__ import annotations
 
+import json
 import pathlib
 import sys
 import unittest
@@ -44,6 +45,13 @@ class TestCrop(unittest.TestCase):
     def test_a_source_already_in_ratio_only_scales(self) -> None:
         result = imaging.crop_to_canvas(Image.new("RGB", (3840, 2160)))
         self.assertEqual(result.size, imaging.CANVAS)
+
+    def test_a_portrait_canvas_is_filled_exactly(self) -> None:
+        for source in ((2000, 3000), (3000, 2000), (1440, 2560)):
+            result = imaging.crop_to_canvas(
+                Image.new("RGB", source), canvas=imaging.CANVAS_PORTRAIT
+            )
+            self.assertEqual(result.size, (1440, 2560), source)
 
     def test_top_share_decides_where_the_trim_comes_off(self) -> None:
         """A gradient makes the offset visible: 0.0 keeps the top edge."""
@@ -185,6 +193,84 @@ class TestPhotoCache(unittest.TestCase):
         report = self.cache.refresh()
         self.assertEqual(report.total, 1)
         self.assertEqual(len(report.unreadable), 1)
+
+    def _orientation_cache(self) -> PhotoCache:
+        root = pathlib.Path(self._tmp.name)
+        return PhotoCache(
+            source=self.source,
+            processed=root / "processed",
+            preview=root / "preview",
+            memo_path=root / "memo.json",
+            by_orientation=True,
+        )
+
+    def _put_sized(self, name: str, size: tuple[int, int]) -> None:
+        Image.new("RGB", size, (10, 20, 30)).save(self.source / name, format="JPEG", quality=90)
+
+    def test_portrait_photos_are_cropped_tall_and_kept_apart(self) -> None:
+        self._put_sized("wide.jpg", (3000, 2000))
+        self._put_sized("tall.jpg", (2000, 3000))
+        cache = self._orientation_cache()
+        cache.refresh()
+        by_name = {photo.source: photo for photo in cache.photos}
+        self.assertEqual(by_name["wide.jpg"].orientation, "landscape")
+        self.assertEqual(by_name["tall.jpg"].orientation, "portrait")
+        with Image.open(by_name["wide.jpg"].crop) as crop:
+            self.assertEqual(crop.size, (2560, 1440))
+        with Image.open(by_name["tall.jpg"].crop) as crop:
+            self.assertEqual(crop.size, (1440, 2560))
+
+    def test_pick_only_draws_from_the_asked_for_shape(self) -> None:
+        self._put_sized("a_wide.jpg", (3000, 2000))
+        self._put_sized("b_tall.jpg", (2000, 3000))
+        self._put_sized("c_tall.jpg", (2100, 3000))
+        cache = self._orientation_cache()
+        cache.refresh()
+        for slot in range(6):
+            self.assertEqual(cache.pick(slot, "landscape").source, "a_wide.jpg")
+            self.assertEqual(cache.pick(slot, "portrait").orientation, "portrait")
+        self.assertNotEqual(cache.pick(0, "portrait").source, cache.pick(1, "portrait").source)
+
+    def test_no_photo_of_the_shape_says_so(self) -> None:
+        self._put_sized("wide.jpg", (3000, 2000))
+        cache = self._orientation_cache()
+        cache.refresh()
+        with self.assertRaises(LookupError):
+            cache.pick(0, "portrait")
+
+    def test_a_tall_photo_does_not_shift_the_landscape_sequence(self) -> None:
+        self._put_sized("a.jpg", (3000, 2000))
+        self._put_sized("c.jpg", (3000, 2100))
+        before = self._orientation_cache()
+        before.refresh()
+        sequence = [before.pick(slot, "landscape").source for slot in range(4)]
+        self._put_sized("b_tall.jpg", (2000, 3000))
+        after = self._orientation_cache()
+        after.refresh()
+        self.assertEqual([after.pick(slot, "landscape").source for slot in range(4)], sequence)
+
+    def test_a_crop_from_before_portrait_support_is_cut_again(self) -> None:
+        self._put_sized("tall.jpg", (2000, 3000))
+        old = PhotoCache(
+            source=self.source,
+            processed=pathlib.Path(self._tmp.name) / "processed",
+            preview=pathlib.Path(self._tmp.name) / "preview",
+            memo_path=pathlib.Path(self._tmp.name) / "memo.json",
+        )
+        old.refresh()  # the old behaviour: a 16:9 crop of everything
+        with Image.open(old.photos[0].crop) as crop:
+            self.assertEqual(crop.size, (2560, 1440))
+        fresh = self._orientation_cache()
+        fresh.refresh()
+        with Image.open(fresh.photos[0].crop) as crop:
+            self.assertEqual(crop.size, (1440, 2560))
+
+    def test_the_orientation_is_written_next_to_the_index(self) -> None:
+        self._put_sized("tall.jpg", (2000, 3000))
+        cache = self._orientation_cache()
+        cache.refresh()
+        written = json.loads((pathlib.Path(self._tmp.name) / "processed" / "orientation.json").read_text())
+        self.assertEqual(list(written.values()), ["portrait"])
 
     def test_non_images_are_ignored(self) -> None:
         self._put("good.jpg", (10, 20, 30))

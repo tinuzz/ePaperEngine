@@ -431,6 +431,11 @@ def _document_now(value: Any) -> datetime:
         return datetime.now().astimezone()
 
 
+def _panel_orientation(document: dict[str, Any]) -> str:
+    """How the panel hangs, from ``display.orientation``; landscape when unset."""
+    return imaging.normalise_orientation((document.get("display") or {}).get("orientation"))
+
+
 def _render_photos(
     document: dict[str, Any], engine: Engine
 ) -> tuple[Image.Image, dict[str, Any]]:
@@ -445,7 +450,9 @@ def _render_photos(
         processed=layout.processed_photos,
         preview=layout.preview_photos,
         memo_path=HASH_MEMO_PATH,
+        by_orientation=True,
     )
+    orientation = _panel_orientation(document)
     report = cache.refresh()
     engine.last_cache = {
         "folder": str(source),
@@ -461,18 +468,32 @@ def _render_photos(
     pin_missing = bool(pinned) and photo is None
     if pin_missing:
         _LOGGER.warning("Pinned photo %s is no longer in the folder", str(pinned)[:12])
+    if photo is not None and photo.orientation != orientation:
+        # Chosen by hand, but for the other way round: it would be shown
+        # scaled into a panel turned the wrong way. The rotation takes over.
+        _LOGGER.warning(
+            "Pinned photo %s is %s, the panel is set to %s", photo.source, photo.orientation, orientation
+        )
+        photo, pin_missing = None, True
     if photo is None:
-        photo = cache.pick(int(photos_cfg.get("slot") or 0))
+        photo = cache.pick(int(photos_cfg.get("slot") or 0), orientation)
 
+    size = imaging.canvas_for(orientation)
     html = renderer.render_html(
         VIEW_PHOTOS,
-        {"photo_url": photo.crop.as_uri(), "photo_name": photo.source},
+        {
+            "photo_url": photo.crop.as_uri(),
+            "photo_name": photo.source,
+            "width": size[0],
+            "height": size[1],
+        },
         WORK_DIR,
     )
-    shot = renderer.screenshot(html, WORK_DIR / "shot.png", WORK_DIR)
+    shot = renderer.screenshot(html, WORK_DIR / "shot.png", WORK_DIR, size)
     return imaging.dither_spectra(shot), {
         "photo": photo.source,
         "photos_total": report.total,
+        "orientation": orientation,
         "pinned": "missing" if pin_missing else bool(pinned),
     }
 
@@ -717,6 +738,7 @@ def _deliver(
     display_cfg = document.get("display") or {}
     layout = media_layout.media_paths((document.get("media") or {}).get("root"))
     digest = delivery.fingerprint(final)
+    orientation = _panel_orientation(document)
 
     # --- the wall belongs to somebody else -----------------------------------
     # FSD §14: there is exactly **one** display, and only one Home Assistant
@@ -751,7 +773,12 @@ def _deliver(
     # --- step 6: has anything changed? ---------------------------------------
     if force:
         detail = {**detail, "forced": True}
-    if not force and state.get("image_hash") == digest and IMAGE_PATH.exists():
+    # The orientation counts as part of what is on the wall: the calendar looks
+    # the same in both, so without it turning the panel would change no hash,
+    # push nothing, and never write the new setting to the panel. A state from
+    # before the key existed carries none and is read as landscape.
+    same_orientation = state.get("orientation", imaging.ORIENTATION_LANDSCAPE) == orientation
+    if not force and state.get("image_hash") == digest and same_orientation and IMAGE_PATH.exists():
         # The normal outcome, not an error (FSD §11). A standing error page
         # suppresses its own repeat pushes through exactly this branch.
         _write_state(state)
@@ -769,7 +796,7 @@ def _deliver(
     host = display_cfg.get("host")
     pin = display_cfg.get("mdc_pin")
     if not host or not pin:
-        _write_state({**state, "image_hash": digest})
+        _write_state({**state, "image_hash": digest, "orientation": orientation})
         return Outcome(
             result=RESULT_PUSH_FAILED,
             view=view,
@@ -787,18 +814,23 @@ def _deliver(
     )
 
     # --- step 9 of the plan: MDC ---------------------------------------------
+    # Every push says how the panel hangs. The setting describes the wall, not a
+    # view, so it is the same whatever is shown; ``push.mjs`` only writes it when
+    # the panel reports something else. Only the photo view is drawn for a tall
+    # panel — the others stay 2560×1440 and are scaled by the panel.
     try:
         delivery.push(
             host=str(host),
             pin=str(pin),
             url=f"http://{local_ip}:{PORT}/content.json",
             mac=str(display_cfg["mac"]) if display_cfg.get("mac") else None,
+            orientation=orientation,
         )
     except RuntimeError as exc:
         # The image is rendered and served; only the display stayed mute. The
         # hash is stored anyway — the next run would otherwise re-push an
         # identical picture forever (FSD §12: try again on the next run).
-        _write_state({**state, "image_hash": digest})
+        _write_state({**state, "image_hash": digest, "orientation": orientation})
         return Outcome(
             result=RESULT_PUSH_FAILED,
             view=view,
@@ -807,7 +839,9 @@ def _deliver(
             detail={**detail, "local_ip": local_ip},
         )
 
-    _write_state({**state, "image_hash": digest, "pushed_at": time.time()})
+    _write_state(
+        {**state, "image_hash": digest, "orientation": orientation, "pushed_at": time.time()}
+    )
 
     # --- step 10: the copies for the frontend, best effort -------------------
     warning = delivery.copy_to_media(

@@ -1,6 +1,8 @@
 {#
   The photos view (FSD §8.3). One picture, edge to edge — the panel shows
-  2560×1440 exactly 1:1, so the layout may bleed to the border.
+  2560×1440 exactly 1:1, so the layout may bleed to the border. With the panel
+  turned on its side the page is 1440×2560 instead; ``width`` and ``height``
+  carry whichever it is.
 
   This template is deliberately pointless work: the cached crop could be pushed
   to the display without ever touching Chromium. It goes through the template
@@ -20,8 +22,8 @@
       body {
         margin: 0;
         padding: 0;
-        width: 2560px;
-        height: 1440px;
+        width: {{ width }}px;
+        height: {{ height }}px;
         overflow: hidden;
         /* Black, so a failed image load is unmistakable rather than a subtle
            off-white that could pass for a bright photo. */
@@ -29,8 +31,8 @@
       }
       img {
         display: block;
-        width: 2560px;
-        height: 1440px;
+        width: {{ width }}px;
+        height: {{ height }}px;
         object-fit: cover;
       }
     </style>

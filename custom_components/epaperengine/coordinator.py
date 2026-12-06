@@ -698,6 +698,8 @@ class EPaperEngineCoordinator:
         if unknown:
             raise ValueError(f"unknown configuration section(s): {', '.join(sorted(unknown))}")
 
+        orientation_before = (self.config.get("display") or {}).get("orientation")
+
         for section, values in patch.items():
             if isinstance(values, dict) and isinstance(self.config.get(section), dict):
                 self.config[section] = {**self.config[section], **values}
@@ -737,8 +739,14 @@ class EPaperEngineCoordinator:
             # clock, and a freshly typed account makes the first sync due.
             self._async_arm_recipe_timer()
 
+        # Turning the panel is the user's own act, and saving the new orientation
+        # is what tells the wall: it is worth a run of its own, although the
+        # rest of the display section is not.
+        orientation_changed = (
+            (self.config.get("display") or {}).get("orientation") != orientation_before
+        )
         changed_target = self._async_refresh_target()
-        if not changed_target and RENDER_RELEVANT & set(patch):
+        if not changed_target and (RENDER_RELEVANT & set(patch) or orientation_changed):
             self.async_request_render("config")
         self._async_notify()
         return self.config
@@ -798,6 +806,14 @@ class EPaperEngineCoordinator:
         except (OSError, ValueError):
             return {}
 
+    def _read_photo_orientations(self) -> dict[str, str]:
+        """The add-on's ``digest -> landscape|portrait`` map; empty before its first run."""
+        path = Path(mediapath.media_root(self.config)) / "processed" / "photos" / "orientation.json"
+        try:
+            return dict(json.loads(path.read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            return {}
+
     async def async_photo_list(self) -> dict[str, Any]:
         """The cached photos, for the picker in the panel.
 
@@ -807,11 +823,13 @@ class EPaperEngineCoordinator:
         — the tree lives on a NAS.
         """
         index = await self.hass.async_add_executor_job(self._read_photo_index)
+        shapes = await self.hass.async_add_executor_job(self._read_photo_orientations)
         root = mediapath.media_root(self.config)
         photos = [
             {
                 "digest": digest,
                 "name": name,
+                "orientation": shapes.get(digest, "landscape"),
                 "thumb": mediapath.media_url_path(
                     self.hass, f"{root}/{mediapath.SUBDIR_PREVIEW_PHOTOS}/{digest}.jpg"
                 ),
@@ -1211,6 +1229,10 @@ class EPaperEngineCoordinator:
                 # act on. Missing means on: an installation from before this
                 # key must not go quiet on its own.
                 "push_enabled": cfg["display"].get("push_enabled", True),
+                # Missing or unknown means landscape, the shape before this key.
+                "orientation": (
+                    "portrait" if cfg["display"].get("orientation") == "portrait" else "landscape"
+                ),
             },
             # Root of the image store (FSD §3.4). ``None`` means the add-on falls
             # back to ``/media/epaperengine`` — see the note in ``store.py`` for

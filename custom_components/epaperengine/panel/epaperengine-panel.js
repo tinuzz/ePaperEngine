@@ -986,7 +986,7 @@ class EPaperEnginePanel extends HTMLElement {
         .chip.on { border-color: var(--primary-color); color: var(--primary-color); font-weight: 600; }
         .thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
         .thumb img { width: 100%; border-radius: 6px; display: block; aspect-ratio: 16/9;
-                     object-fit: cover; background: var(--secondary-background-color); }
+                     object-fit: contain; background: var(--secondary-background-color); }
         .thumb .cap { font-size: 0.75rem; color: var(--secondary-text-color);
                       overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .thumb.pick { cursor: pointer; padding: 4px; border: 2px solid transparent; border-radius: 10px; }
@@ -1908,10 +1908,13 @@ class EPaperEnginePanel extends HTMLElement {
     const cache = this._photos;
     const manual = (this._status || {}).manual;
     const pinned = manual && manual.view === "photos" ? manual.photo : null;
+    // The picker lists what the rotation can use: photos of the saved shape.
+    const wantedShape = (this._draft.display || {}).orientation === "portrait" ? "portrait" : "landscape";
 
     const thumbs =
       cache && cache.photos && cache.photos.length
         ? `<div class="thumbs">${cache.photos
+            .filter((photo) => (photo.orientation || "landscape") === wantedShape)
             .slice(0, 60)
             .map(
               (photo) => `<div class="thumb pick ${pinned === photo.digest ? "on" : ""}" data-show-photo="${esc(photo.digest)}" title="${esc(t("panel.photos.show"))}">
@@ -2166,6 +2169,17 @@ class EPaperEnginePanel extends HTMLElement {
         </div>
         <div class="muted">${esc(t("panel.display.test.hint"))}</div>
         ${probeNote}
+      </div>
+
+      <div class="card">
+        <h2>${esc(t("panel.display.orientation"))}</h2>
+        <label for="display-orientation">${esc(t("panel.display.orientation.label"))}</label>
+        <select id="display-orientation" ${lock}>
+          <option value="landscape" ${display.orientation === "portrait" ? "" : "selected"}>${esc(t("panel.display.orientation.landscape"))}</option>
+          <option value="portrait" ${display.orientation === "portrait" ? "selected" : ""}>${esc(t("panel.display.orientation.portrait"))}</option>
+        </select>
+        <div class="muted">${esc(t("panel.display.orientation.hint"))}</div>
+        <div class="actions"><button class="primary" data-save="display" ${lock}>${esc(t("common.save"))}</button></div>
       </div>
 
       <div class="card">
@@ -2578,6 +2592,8 @@ class EPaperEnginePanel extends HTMLElement {
       // must not fall silent because the checkbox was not on the page yet.
       const push = root.querySelector("#display-push");
       if (push) this._draft.display.push_enabled = !!push.checked;
+      const orientation = value("#display-orientation");
+      if (orientation) this._draft.display.orientation = orientation;
     }
   }
 }

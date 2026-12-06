@@ -26,6 +26,35 @@ from PIL import Image, ImageOps
 # Panel resolution, exactly 1:1 [belegt, FSD §3.3] — layouts may bleed to the edge.
 CANVAS = (2560, 1440)
 
+# The panel turned on its side: a 1440×2560 image fills it exactly, upright and
+# unrotated [measured 2026-12-06 on an EMDX 316T with the panel set to portrait].
+CANVAS_PORTRAIT = (CANVAS[1], CANVAS[0])
+
+ORIENTATION_LANDSCAPE = "landscape"
+ORIENTATION_PORTRAIT = "portrait"
+ORIENTATIONS = (ORIENTATION_LANDSCAPE, ORIENTATION_PORTRAIT)
+
+
+def normalise_orientation(value: object) -> str:
+    """``landscape`` unless the value is exactly ``portrait`` — the old behaviour."""
+    return ORIENTATION_PORTRAIT if value == ORIENTATION_PORTRAIT else ORIENTATION_LANDSCAPE
+
+
+def canvas_for(orientation: str) -> tuple[int, int]:
+    return CANVAS_PORTRAIT if orientation == ORIENTATION_PORTRAIT else CANVAS
+
+
+def orientation_of(image: Image.Image) -> str:
+    """How a picture is meant to be viewed, once its EXIF rotation is applied.
+
+    Reads the header only, so it is safe on a lazily opened file from the NAS.
+    A square picture counts as landscape.
+    """
+    width, height = image.size
+    if image.getexif().get(0x0112, 1) in (5, 6, 7, 8):  # EXIF: rotated a quarter turn
+        width, height = height, width
+    return ORIENTATION_PORTRAIT if height > width else ORIENTATION_LANDSCAPE
+
 # The six Spectra primaries. Estimated, not measured at the panel — the point of
 # dithering against them ourselves is that *we* decide which primaries a mixed
 # tone is built from: pink from red+white, not red+yellow (which reads orange).
@@ -63,8 +92,10 @@ def _palette_image() -> Image.Image:
     return palette
 
 
-def crop_to_canvas(image: Image.Image, top_share: float = 0.5) -> Image.Image:
-    """Cut to 16:9 and scale to 2560×1440.
+def crop_to_canvas(
+    image: Image.Image, top_share: float = 0.5, canvas: tuple[int, int] = CANVAS
+) -> Image.Image:
+    """Cut to the canvas shape (16:9 by default) and scale to ``canvas``, 2560×1440 unless told otherwise.
 
     ``top_share`` is the fraction of the vertical trim taken off the top.
     ``phase1/prepare_photo.py`` chose it per picture by eye (0.27 for the
@@ -75,7 +106,7 @@ def crop_to_canvas(image: Image.Image, top_share: float = 0.5) -> Image.Image:
     """
     image = ImageOps.exif_transpose(image).convert("RGB")
     width, height = image.size
-    target_ratio = CANVAS[0] / CANVAS[1]
+    target_ratio = canvas[0] / canvas[1]
 
     need_height = round(width / target_ratio)
     if need_height <= height:  # too tall — trim top and bottom
@@ -87,7 +118,7 @@ def crop_to_canvas(image: Image.Image, top_share: float = 0.5) -> Image.Image:
         left = (width - need_width) // 2
         image = image.crop((left, 0, left + need_width, height))
 
-    return image.resize(CANVAS, Image.LANCZOS)
+    return image.resize(canvas, Image.LANCZOS)
 
 
 def dither_spectra(image: Image.Image, gamma: float = GAMMA) -> Image.Image:
@@ -125,7 +156,12 @@ def save_crop(image: Image.Image, path: Path) -> None:
 
 
 def preview_bytes(image: Image.Image, size: tuple[int, int]) -> bytes:
-    """Scale down for the frontend. Never done in the browser (FSD §3.4)."""
+    """Scale down for the frontend. Never done in the browser (FSD §3.4).
+
+    ``size`` is given for a landscape picture; a portrait one gets it turned.
+    """
+    if image.height > image.width:
+        size = (size[1], size[0])
     small = image.convert("RGB").resize(size, Image.LANCZOS)
     buffer = io.BytesIO()
     small.save(buffer, format="JPEG", quality=PREVIEW_QUALITY)

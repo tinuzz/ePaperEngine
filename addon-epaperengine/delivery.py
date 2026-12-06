@@ -130,11 +130,19 @@ def build_content_json(image_url: str, image_size: int, suffix: str = "png") -> 
     return json.dumps(document).replace("/", "\\/").encode("utf-8")
 
 
-def push(host: str, pin: str, url: str, mac: str | None = None) -> None:
-    """Tell the display to fetch ``url`` (MDC ``set_content_download``, TLS 1515)."""
+def push(
+    host: str, pin: str, url: str, mac: str | None = None, orientation: str | None = None
+) -> None:
+    """Tell the display to fetch ``url`` (MDC ``set_content_download``, TLS 1515).
+
+    ``orientation`` (``landscape`` or ``portrait``) is written to the panel first
+    when it differs from what the panel reports. ``None`` leaves it untouched.
+    """
     command = ["node", str(PUSH_SCRIPT), host, pin, url]
-    if mac:
-        command.append(mac)
+    if mac or orientation:
+        command.append(mac or "-")
+    if orientation:
+        command.append(orientation)
     try:
         completed = subprocess.run(
             command, capture_output=True, text=True, timeout=PUSH_TIMEOUT_S, check=False

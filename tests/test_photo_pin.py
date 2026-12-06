@@ -50,7 +50,7 @@ class TestPhotoPinChain(unittest.TestCase):
         self.assertIn('photos_cfg.get("pinned")', source)
         self.assertIn("cache.find(str(pinned))", source)
         # The rotation is still there for a missing or absent pin.
-        self.assertIn('cache.pick(int(photos_cfg.get("slot") or 0))', source)
+        self.assertIn('cache.pick(int(photos_cfg.get("slot") or 0), orientation)', source)
 
     def test_the_panel_sends_the_hash_of_the_clicked_photo(self) -> None:
         panel = _read(COMPONENT / "panel" / "epaperengine-panel.js")

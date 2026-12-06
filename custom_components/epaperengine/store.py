@@ -63,6 +63,11 @@ def default_config() -> dict[str, Any]:
             # push to it. On by default — a fresh installation is the one that
             # serves the wall until somebody says otherwise.
             "push_enabled": True,
+            # How the panel hangs on the wall: ``landscape`` or ``portrait``.
+            # The panel is turned by hand; this says so, and every push writes
+            # it to the panel (MDC) when the panel reports something else. The
+            # photo view rotates through photos of that shape only.
+            "orientation": "landscape",
         },
         # Where the image store lives (FSD §3.4). A *configured* path, not the
         # constant the specification writes, and the reason is measured: Home

@@ -46,7 +46,6 @@ CHROMIUM_FLAGS = [
     "--hide-scrollbars",
     # FSD §6.2 step 4: one CSS pixel is one panel pixel.
     "--force-device-scale-factor=1",
-    f"--window-size={CANVAS[0]},{CANVAS[1]}",
     # The template pulls the photo from the media tree with a file:// URL, which
     # counts as a cross-directory local subresource.
     "--allow-file-access-from-files",
@@ -87,8 +86,10 @@ def render_html(view: str, context: dict[str, object], workdir: Path) -> Path:
     return path
 
 
-def screenshot(html: Path, out: Path, workdir: Path) -> Image.Image:
-    """Shoot the page and hand back the image, verified at panel resolution."""
+def screenshot(
+    html: Path, out: Path, workdir: Path, size: tuple[int, int] = CANVAS
+) -> Image.Image:
+    """Shoot the page and hand back the image, verified at ``size`` (panel resolution)."""
     if not Path(CHROMIUM).exists():  # pragma: no cover - image build guarantees it
         raise RenderError(f"{CHROMIUM} missing from the image")
 
@@ -100,6 +101,7 @@ def screenshot(html: Path, out: Path, workdir: Path) -> Image.Image:
     command = [
         CHROMIUM,
         *CHROMIUM_FLAGS,
+        f"--window-size={size[0]},{size[1]}",
         f"--user-data-dir={profile}",
         f"--screenshot={out}",
         html.as_uri(),
@@ -120,7 +122,7 @@ def screenshot(html: Path, out: Path, workdir: Path) -> Image.Image:
 
     image = Image.open(out)
     image.load()
-    if image.size != CANVAS:
-        raise RenderError(f"screenshot is {image.size}, expected {CANVAS}")
+    if image.size != size:
+        raise RenderError(f"screenshot is {image.size}, expected {size}")
     _LOGGER.debug("Screenshot %s at %s", out.name, image.size)
     return image.convert("RGB")

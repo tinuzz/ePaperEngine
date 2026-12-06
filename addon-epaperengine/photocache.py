@@ -50,7 +50,8 @@ class Photo:
 
     digest: str  # SHA-256 of the source bytes — the identity
     source: str  # path relative to the source folder, for humans and the panel
-    crop: Path  # 2560×1440, cropped, *not* dithered
+    crop: Path  # 2560×1440 (1440×2560 for a portrait photo), cropped, *not* dithered
+    orientation: str = imaging.ORIENTATION_LANDSCAPE
 
 
 @dataclass
@@ -68,13 +69,27 @@ class CacheReport:
 
 
 class PhotoCache:
-    """Keeps ``processed/photos/`` in step with the source folder."""
+    """Keeps ``processed/photos/`` in step with the source folder.
 
-    def __init__(self, source: Path, processed: Path, preview: Path, memo_path: Path) -> None:
+    ``by_orientation`` is for the photo view, whose panel can be turned on its
+    side: each photo is then cropped to its *own* shape (16:9, or 9:16 for a
+    portrait photo) and ``pick`` can be asked for one shape only. Without it
+    every photo is a 16:9 crop, which is what the guest backgrounds need.
+    """
+
+    def __init__(
+        self,
+        source: Path,
+        processed: Path,
+        preview: Path,
+        memo_path: Path,
+        by_orientation: bool = False,
+    ) -> None:
         self._source = source
         self._processed = processed
         self._preview = preview
         self._memo_path = memo_path
+        self._by_orientation = by_orientation
         self._memo: dict[str, dict[str, Any]] = self._load_memo()
         self._photos: list[Photo] = []
 
@@ -114,6 +129,31 @@ class PhotoCache:
         }
         return digest
 
+    def _orientation(self, path: Path) -> str:
+        """Landscape or portrait, remembered next to the hash.
+
+        Called right after ``_digest``, which replaces the memo entry whenever
+        the file changed — so an orientation found in it still belongs to these
+        bytes. Opening a picture reads only its header, but over the NAS that is
+        still a round trip per photo, hence the memo.
+        """
+        if not self._by_orientation:
+            return imaging.ORIENTATION_LANDSCAPE
+        entry = self._memo[str(path)]
+        if entry.get("orientation") in imaging.ORIENTATIONS:
+            return str(entry["orientation"])
+        with Image.open(path) as image:
+            entry["orientation"] = imaging.orientation_of(image)
+        return str(entry["orientation"])
+
+    @staticmethod
+    def _crop_size(crop: Path) -> tuple[int, int] | None:
+        try:
+            with Image.open(crop) as image:
+                return image.size
+        except (OSError, UnidentifiedImageError):
+            return None
+
     # --- refresh --------------------------------------------------------------
     def refresh(self, force: bool = False) -> CacheReport:
         """Bring the cache in line with the folder. Blocking — call in a thread."""
@@ -134,14 +174,15 @@ class PhotoCache:
                 continue
             try:
                 digest = self._digest(path, force)
-            except OSError as exc:
+                orientation = self._orientation(path)
+            except (OSError, UnidentifiedImageError, ValueError) as exc:
                 report.unreadable.append(f"{path.name}: {exc}")
                 continue
 
             crop = self._processed / f"{digest}.jpg"
-            if not crop.exists() or force:
+            if self._needs_build(crop, orientation, force):
                 try:
-                    self._build(path, digest, crop)
+                    self._build(path, digest, crop, orientation)
                 except (OSError, UnidentifiedImageError, ValueError) as exc:
                     # One broken file must not cost the whole album.
                     report.unreadable.append(f"{path.name}: {exc}")
@@ -149,7 +190,14 @@ class PhotoCache:
                 report.added += 1
 
             seen.add(digest)
-            photos.append(Photo(digest=digest, source=str(path.relative_to(self._source)), crop=crop))
+            photos.append(
+                Photo(
+                    digest=digest,
+                    source=str(path.relative_to(self._source)),
+                    crop=crop,
+                    orientation=orientation,
+                )
+            )
 
         report.removed = self._prune(seen)
         report.total = len(photos)
@@ -158,10 +206,20 @@ class PhotoCache:
         self._save_memo()
         return report
 
-    def _build(self, source: Path, digest: str, crop: Path) -> None:
-        """Decode, crop to 2560×1440, write the crop and its thumbnail."""
+    def _needs_build(self, crop: Path, orientation: str, force: bool) -> bool:
+        if force or not crop.exists():
+            return True
+        if not self._by_orientation:
+            return False
+        # A cache from before portrait support holds a 16:9 crop of every
+        # picture, including the tall ones. Those are cut again.
+        return self._crop_size(crop) != imaging.canvas_for(orientation)
+
+    def _build(self, source: Path, digest: str, crop: Path, orientation: str) -> None:
+        """Decode, crop to the canvas of its orientation, write the crop and its thumbnail."""
+        canvas = imaging.canvas_for(orientation) if self._by_orientation else imaging.CANVAS
         with Image.open(source) as original:
-            cropped = imaging.crop_to_canvas(original)
+            cropped = imaging.crop_to_canvas(original, canvas=canvas)
         imaging.save_crop(cropped, crop)
         thumb = self._preview / f"{digest}.jpg"
         thumb.write_bytes(imaging.preview_bytes(cropped, imaging.PREVIEW_THUMB))
@@ -195,6 +253,12 @@ class PhotoCache:
         (self._processed / "index.json").write_text(
             json.dumps(index, indent=1, ensure_ascii=False), encoding="utf-8"
         )
+        # A file of its own: ``index.json`` is read as ``hash -> name`` by the
+        # integration, and a richer value would break every reader of it.
+        (self._processed / "orientation.json").write_text(
+            json.dumps({photo.digest: photo.orientation for photo in photos}, indent=1),
+            encoding="utf-8",
+        )
 
     # --- selection ------------------------------------------------------------
     @property
@@ -214,7 +278,7 @@ class PhotoCache:
                 return photo
         return None
 
-    def pick(self, slot: int) -> Photo:
+    def pick(self, slot: int, orientation: str | None = None) -> Photo:
         """Map the integration's deterministic counter onto a file (FSD §5).
 
         The counter comes from Home Assistant (``now // interval``) so that an
@@ -222,7 +286,17 @@ class PhotoCache:
         panel refresh. Adding a photo shifts the sequence — that is the price of
         a stable order without a stored cursor, and it costs at most one wrong
         picture in one interval.
+
+        With ``orientation`` only photos of that shape take part, so a photo of
+        the other shape neither shows up nor shifts the sequence.
         """
         if not self._photos:
             raise LookupError(f"no usable photo in {self._source}")
-        return self._photos[slot % len(self._photos)]
+        pool = self._photos
+        if orientation is not None and self._by_orientation:
+            pool = [photo for photo in self._photos if photo.orientation == orientation]
+            if not pool:
+                raise LookupError(
+                    f"no {orientation} photo among the {len(self._photos)} in {self._source}"
+                )
+        return pool[slot % len(pool)]

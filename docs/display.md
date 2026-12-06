@@ -56,6 +56,46 @@ every quarter of an hour, and the wall flickers between two truths.
 Switching it back on does not push by itself. The next scheduled run will, or
 press **Update the wall** on the overview page.
 
+## Landscape or portrait
+
+The panel can hang either way up. **Settings → Orientation** says which. It
+describes where the panel physically is, so it is one setting for the whole
+wall, not one per view.
+
+**Turn the panel by hand first, then set it here and save.** Nothing in the
+add-on can turn the frame; what it does is tell the panel which way it hangs.
+Every push carries the setting. The add-on first asks the panel what it is set
+to and only writes the value when it differs, so a run that changes nothing
+does not make the panel redraw. Saving a new orientation starts a run straight
+away.
+
+- **Photos** are drawn for the orientation: a portrait panel gets 1440×2560
+  pictures, filling the screen. The rotation uses **only photos of that
+  shape** — in portrait, the landscape photos in the folder are skipped, and
+  the other way round. A photo's shape is its shape as it looks, not as it was
+  stored: a phone's portrait shot that is saved wide with a rotate flag counts
+  as portrait. Square photos count as landscape. Adding a portrait photo does
+  not reshuffle the landscape rotation.
+- **The calendar, recipes and guests** are still drawn for a wide screen. On a
+  portrait panel they appear scaled down to the width of the screen, not
+  rotated. Portrait layouts for them do not exist yet.
+- **No photo of the chosen shape** — say, portrait with only landscape photos in
+  the folder — is a failed run. After the second one in a row the error page
+  goes up, drawn landscape, so it too is small on a portrait panel.
+
+!!! note "Two orientations only"
+    On the one panel this was measured on (a Samsung EMDX 316T), the setting
+    accepts exactly two values: landscape and portrait. The two upside-down
+    variants are refused. So the portrait direction is whichever one the panel
+    chooses, and you cannot flip landscape over. If your panel is mounted the
+    other way, the setting cannot compensate for it.
+
+The setting is MDC command `0xC8`/`0x81`, which Samsung's specification calls
+the *menu* orientation. On this panel it is the one that turns the whole screen:
+it was the only value that changed when the vendor app switched between
+landscape and portrait. If a push cannot set it (the panel answers with a
+refusal), the picture is still sent and the log says so.
+
 ## Anti-ghosting
 
 Colour e-paper keeps a faint memory of what it showed before. The panel has its
